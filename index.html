@@ -4,99 +4,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d0d0d">
   <title>ITDUDE207 | OathRune Studios</title>
-
   <style>
-    * {
-      box-sizing: border-box;
-    }
-
+    * { box-sizing: border-box; }
     body {
-      background-color: #0d0d0d;
+      background: #0d0d0d;
       color: #33ff33;
-      font-family: 'Courier New', Courier, monospace;
+      font-family: "Courier New", Courier, monospace;
       padding: 20px;
       margin: 0;
       min-height: 100vh;
     }
-
     #terminal {
       max-width: 950px;
-      margin: auto;
+      margin: 0 auto;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       line-height: 1.4;
     }
-
-    .line {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    #prompt {
-      font-weight: bold;
-      flex-shrink: 0;
-    }
-
-    input {
+    .line { display: flex; align-items: center; gap: 8px; }
+    #prompt { font-weight: bold; flex: 0 0 auto; }
+    #input {
       background: transparent;
       border: none;
       color: #33ff33;
-      font-family: inherit;
+      font: inherit;
       font-size: 16px;
       outline: none;
       flex: 1;
       min-width: 0;
     }
-
-    input:disabled {
-      opacity: 0.6;
-    }
-
-    #output {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .error {
-      color: #ff5555;
-    }
-
-    ::selection {
-      background: #33ff33;
-      color: #0d0d0d;
-    }
+    #status { color: #a0a0a0; }
   </style>
 </head>
-
 <body>
-  <div id="terminal">
-    <div id="output"></div>
-
-    <div class="line" id="input-row" style="display: none;">
+  <main id="terminal">
+    <div id="output" aria-live="polite"></div>
+    <div id="status" role="status"></div>
+    <div class="line" id="input-row" hidden>
       <span id="prompt">&gt;&gt;&gt;</span>
-      <input
-        type="text"
-        id="input"
-        autofocus
-        autocomplete="off"
-        spellcheck="false"
-      >
+      <input type="text" id="input" autocomplete="off" spellcheck="false" autofocus>
     </div>
-  </div>
+  </main>
 
   <script>
-    // Replace this with your Vercel deployment URL.
-    const API_URL =
-      "https://YOUR-VERCEL-PROJECT.vercel.app/api/run";
+    // Replace this with your deployed Vercel URL.
+    const API_URL = "https://YOUR-VERCEL-PROJECT.vercel.app/api/run";
 
     const out = document.getElementById("output");
     const inp = document.getElementById("input");
     const prm = document.getElementById("prompt");
     const row = document.getElementById("input-row");
+    const status = document.getElementById("status");
 
+    // The backend signs this token. It expires after 12 hours.
     let session = null;
+    let busy = false;
 
     const banner1 = `________________________________________________________________________________________________
 
@@ -105,7 +69,6 @@
 | ITDUDE207 - ITDUDE207 - ITDUDE207 - ITDUDE207 - ITDUDE207 - ITDUDE207 - ITDUDE207 - ITDUDE207  |
 |                                                                                                |
 |________________________________________________________________________________________________|
-
 
 `;
 
@@ -117,105 +80,70 @@
 |                                              © 2026 OathRune Studios                           |
 |________________________________________________________________________________________________|
 
-
 `;
 
-    // Boot sequence.
     out.textContent = banner1;
-
-    setTimeout(() => {
+    window.setTimeout(() => {
       out.textContent += banner2;
-      row.style.display = "flex";
+      row.hidden = false;
       inp.focus();
     }, 2000);
 
-    // Keep focus on the terminal.
     document.addEventListener("click", (event) => {
-      if (!inp.disabled && row.style.display !== "none") {
-        inp.focus();
-      }
+      if (!row.hidden && !busy && event.target !== inp) inp.focus();
     });
 
-    inp.addEventListener("keydown", async (e) => {
-      if (e.key !== "Enter") return;
+    inp.addEventListener("keydown", async (event) => {
+      if (event.key !== "Enter" || busy) return;
 
-      const text = inp.value;
+      const inputText = inp.value;
       const isPassword = inp.type === "password";
+      if (!inputText.trim()) return;
 
       inp.value = "";
       inp.disabled = true;
+      busy = true;
+      status.textContent = "Connecting...";
+      out.textContent += `${prm.textContent} ${isPassword ? "********" : inputText}\n`;
 
-      out.textContent +=
-        `${prm.textContent} ${isPassword ? "****" : text}\n`;
-
-      if (text.trim() === "") {
-        inp.disabled = false;
-        inp.focus();
-        return;
+      if (prm.textContent === ">>>" || prm.textContent.endsWith(">>>")) {
+        out.textContent += "Processing...\n";
       }
-
-      if (out.textContent.length > 100000) {
-        out.textContent = out.textContent.slice(-50000);
-      }
-
-      if (!session) {
-        // Initial request has no session token.
-      }
-
-      out.textContent += "Processing...\n";
 
       window.scrollTo(0, document.body.scrollHeight);
 
       try {
-        const res = await fetch(API_URL, {
+        const response = await fetch(API_URL, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            input: text,
-            session: session
-          })
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: inputText, session })
         });
 
-        const data = await res.json();
+        const data = await response.json();
 
-        // Remove the temporary processing message.
-        out.textContent = out.textContent.replace(
-          "Processing...\n", ""
-        );
-
-        if (!res.ok) {
-          out.textContent +=
-            "Server error: " +
-            (data.error || "Unknown error") + "\n";
-        } else {
-          if (data.reply) {
-            out.textContent += data.reply + "\n";
-          }
-
-          prm.textContent = data.prompt || ">>>";
-
-          inp.type = data.hide_input ? "password" : "text";
-
-          session = data.session || null;
+        if (!response.ok) {
+          throw new Error(
+            data.error || `Server returned HTTP ${response.status}`
+          );
         }
 
-      } catch (err) {
-        out.textContent = out.textContent.replace(
-          "Processing...\n", ""
-        );
+        if (data.reply) out.textContent += data.reply + "\n";
 
-        out.textContent +=
-          "Error: Could not reach server.\n";
+        prm.textContent = data.prompt || ">>>";
+        inp.type = data.hide_input ? "password" : "text";
+        session = data.session || null;
+        status.textContent = "";
 
-        console.error(err);
+      } catch (error) {
+        out.textContent += `Error: ${error.message || "Could not reach the server."}\n`;
+        status.textContent =
+          "Request failed. Check the API URL and Vercel deployment.";
+      } finally {
+        inp.disabled = false;
+        busy = false;
+        inp.focus();
+        window.scrollTo(0, document.body.scrollHeight);
       }
-
-      inp.disabled = false;
-      inp.focus();
-
-      window.scrollTo(0, document.body.scrollHeight);
     });
   </script>
 </body>
